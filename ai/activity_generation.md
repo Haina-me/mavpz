@@ -9,8 +9,9 @@
 Для повідомлення processPayment до Bank (Шлюз) та отримання відповіді/таймауту використай UML-фігури сигналів (> та <).
 У гілці 200 OK додай цикл while для insertOrderItem, як у моїй Sequence-діаграмі.
 
-**Результат від AI:**
+**Результат від AI R1:**
 
+```plantuml
 @startuml
 title Процес оформлення замовлення з кошика (US-2-3)
 
@@ -100,5 +101,119 @@ else (Немає відповіді / Таймаут)
 endif
 
 @enduml
+```
 
-[**Діаграма**](./docs/activity_diagram_R1.svg) 
+# [**Діаграма_R1**](../docs/activity_diagram_R1.svg) 
+
+**Корегуючий запит:**
+>Виявила синтаксичні й структурні помилки. Внеси в код наступні правки:
+Закрий усі блоки надсилання й прийому повідомлень через ; та заміни > / < на стереотипи `<<output>>` і `<<input>>`, щоб коректно відобразилися доріжки |Bank (Шлюз)| та |БД|.
+Явно вкажи |Backend| на початку кожної гілки обробки відповіді банку, щоб дії не потрапляли в доріжку Frontend.
+Заміни тризначне розгалуження if/elseif/else для відповіді від Bank (Шлюз) на switch/case/endswitch.
+Додай нотатки з прив'язкою до КП1, КП3 і КП4, нотатку про виконання запису в БД в межах єдиної транзакції та підписи для всіх кінцевих станів (Кінець: Помилка валідації, Успішне замовлення, Відмова банку, Таймаут банку)
+
+**Результат від AI R2:**
+
+```plantuml
+@startuml
+title Процес оформлення замовлення з кошика (US-2-3)
+
+|Користувач|
+start
+:Натискає «Оформити замовлення»;
+
+|Frontend|
+:Надсилає getCheckoutData(customer_id);
+
+|Backend|
+:Ініціює паралельне завантаження даних;
+note right: КП1
+
+|БД|
+fork
+  :getCartItems(customer_id);
+fork again
+  :getActiveAddresses(customer_id);
+fork again
+  :getActivePaymentMethods(customer_id);
+end fork
+
+|Backend|
+:Агрегує дані та повертає 200 OK;
+
+|Frontend|
+:Відображає сторінку оформлення;
+
+|Користувач|
+:Обирає адресу та спосіб оплати
+(або залишає поля порожніми);
+:Натискає «Підтвердити замовлення»;
+
+|Frontend|
+if (Обрано і адресу, і спосіб оплати?) then (ні)
+  :Показує повідомлення про необхідність обрати дані;
+  note right: КП2: Оплата не ініціюється\n(Кінець: Помилка валідації)
+  stop
+else (так)
+  :Надсилає checkout(customer_id, address_id, payment_method_id);
+endif
+
+|Backend|
+:Надсилає processPayment(amount, bank_token); <<output>>
+
+|Bank (Шлюз)|
+:Отримує processPayment; <<input>>
+:Обробляє платіжну транзакцію;
+
+|Backend|
+switch (Відповідь від Bank (Шлюз)?)
+case ( 200 OK )
+  |Backend|
+  :Отримує 200 OK (transaction_id); <<input>>
+  note right: КП3
+
+  |БД|
+  :insertOrder(customer_id, address_id, total_amount);
+  note right: Виконується в межах\nєдиної транзакції БД
+  while (Є ще товари в кошику?) is (так)
+    :insertOrderItem(order_id, product_id, quantity, price);
+  endwhile (ні)
+  :recordPayment(order_id, payment_method_id, transaction_id);
+  :deleteCartItems(customer_id);
+
+  |Backend|
+  :Повертає 200 OK (Order Created);
+
+  |Frontend|
+  :Показує сторінку успішного оформлення;
+  note right: Кінець: Успішне замовлення
+  stop
+
+case ( 403 Payment Declined )
+  |Backend|
+  :Отримує 403 Payment Declined; <<input>>
+  note right: КП4
+  :Замовлення не створюється, кошик зберігається;
+  :Повертає 402 Payment Required;
+
+  |Frontend|
+  :Показує повідомлення про відмову в оплаті;
+  note right: Кінець: Відмова банку
+  stop
+
+case ( Немає відповіді / Таймаут )
+  |Backend|
+  :Спрацьовує таймер очікування; <<input>>
+  :Замовлення не створюється, кошик зберігається;
+  :Повертає 504 Gateway Timeout;
+
+  |Frontend|
+  :Показує повідомлення про таймаут
+  (сервіс оплати тимчасово недоступний);
+  note right: Кінець: Таймаут банку
+  stop
+endswitch
+
+@enduml
+```
+# [**Діаграма_R2**](../docs/activity_diagram_R2.svg) 
